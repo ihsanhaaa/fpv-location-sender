@@ -1,20 +1,14 @@
 
 <!DOCTYPE html>
 <html lang="id">
-
 <head>
-
 <meta charset="UTF-8">
-
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
-<title>FPV Location Sender</title>
+<title>FPV Location Finder</title>
 
 <style>
-
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -36,13 +30,9 @@ body {
   border-radius: 14px;
 }
 
-h1 {
-  font-size: 24px;
-}
+h1 { font-size: 24px; }
 
-p {
-  color: #cbd5e1;
-}
+p { color: #cbd5e1; }
 
 button {
   width: 100%;
@@ -62,17 +52,8 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.on {
-  background: #2563eb;
-}
-
-.off {
-  background: #475569;
-}
-
-.danger {
-  background: #dc2626;
-}
+.off { background: #475569; }
+.danger { background: #dc2626; }
 
 .status {
   padding: 10px;
@@ -91,9 +72,7 @@ button:disabled {
   font-weight: bold;
   margin-top: 7px;
 }
-
 </style>
-
 </head>
 
 <body>
@@ -101,10 +80,7 @@ button:disabled {
 <div class="container">
 
 <h1>FPV Location Finder</h1>
-
 <p>GPS Sender & Blue LED Controller</p>
-
-<!-- BLE CONNECTION -->
 
 <div class="card">
 
@@ -114,20 +90,15 @@ button:disabled {
     Belum terhubung
   </div>
 
-  <button onclick="connectESP32()" id="connectButton">
+  <button onclick="connectESP32()">
     CONNECT ESP32
   </button>
 
-  <button
-    onclick="disconnectESP32()"
-    class="danger"
-  >
+  <button onclick="disconnectESP32()" class="danger">
     DISCONNECT
   </button>
 
 </div>
-
-<!-- GPS TRACKING -->
 
 <div class="card">
 
@@ -140,32 +111,22 @@ button:disabled {
   <br>
 
   <div class="label">Latitude</div>
-
   <div class="value" id="latitude">-</div>
 
   <br>
 
   <div class="label">Longitude</div>
-
   <div class="value" id="longitude">-</div>
 
-  <button
-    onclick="startTracking()"
-    id="startButton"
-  >
+  <button onclick="startTracking()" id="startButton" disabled>
     START GPS TRACKING
   </button>
 
-  <button
-    onclick="stopTracking()"
-    class="danger"
-  >
+  <button onclick="stopTracking()" class="danger">
     STOP TRACKING
   </button>
 
 </div>
-
-<!-- LED CONTROLLER -->
 
 <div class="card">
 
@@ -175,21 +136,11 @@ button:disabled {
     LED belum diketahui
   </div>
 
-  <button
-    class="on"
-    onclick="controlLED('ON')"
-    id="ledOnButton"
-    disabled
-  >
+  <button onclick="controlLED('ON')" id="ledOnButton" disabled>
     TURN BLUE LED ON
   </button>
 
-  <button
-    class="off"
-    onclick="controlLED('OFF')"
-    id="ledOffButton"
-    disabled
-  >
+  <button onclick="controlLED('OFF')" id="ledOffButton" class="off" disabled>
     TURN BLUE LED OFF
   </button>
 
@@ -199,47 +150,41 @@ button:disabled {
 
 <script>
 
-// =========================================
-// 1. BLE UUID
-// =========================================
+// ==================================================
+// UUID
+// ==================================================
 
 const SERVICE_UUID =
-  "12345678-1234-1234-1234-123456789001";
+"12345678-1234-1234-1234-123456789001";
 
-const GPS_CHARACTERISTIC_UUID =
-  "12345678-1234-1234-1234-123456789002";
+const GPS_UUID =
+"12345678-1234-1234-1234-123456789002";
 
-const LED_CHARACTERISTIC_UUID =
-  "12345678-1234-1234-1234-123456789003";
+const LED_UUID =
+"12345678-1234-1234-1234-123456789003";
 
-// =========================================
-// 2. GLOBAL VARIABLES
-// =========================================
+// ==================================================
+// VARIABLES
+// ==================================================
 
 let device = null;
-
 let server = null;
 
 let gpsCharacteristic = null;
-
 let ledCharacteristic = null;
 
 let watchId = null;
 
 let lastSent = 0;
-
 let sending = false;
-
 let pendingGPS = null;
 
-// =========================================
-// 3. UI HELPERS
-// =========================================
+// ==================================================
+// UI
+// ==================================================
 
-function setText(id, text) {
-
-  document.getElementById(id).textContent = text;
-
+function setText(id, value) {
+  document.getElementById(id).textContent = value;
 }
 
 function updateConnectionUI(connected) {
@@ -255,40 +200,29 @@ function updateConnectionUI(connected) {
 
   setText(
     "connectionStatus",
-    connected
-      ? "ESP32 terhubung melalui BLE"
-      : "Belum terhubung"
+    connected ? "ESP32 CONNECTED" : "DISCONNECTED"
   );
 
 }
 
-// =========================================
-// 4. BLE CONNECTION
-// =========================================
+// ==================================================
+// CONNECT BLE
+// ==================================================
 
 async function connectESP32() {
 
   try {
 
     if (!navigator.bluetooth) {
-
-      throw new Error(
-        "Web Bluetooth tidak didukung browser ini"
-      );
-
+      throw new Error("Browser tidak mendukung Web Bluetooth");
     }
 
-    setText(
-      "connectionStatus",
-      "Mencari ESP32..."
-    );
+    setText("connectionStatus", "Mencari ESP32...");
 
     device = await navigator.bluetooth.requestDevice({
 
       filters: [
-        {
-          services: [SERVICE_UUID]
-        }
+        { services: [SERVICE_UUID] }
       ]
 
     });
@@ -304,32 +238,23 @@ async function connectESP32() {
       SERVICE_UUID
     );
 
-    // GPS CHARACTERISTIC
-
     gpsCharacteristic = await service.getCharacteristic(
-      GPS_CHARACTERISTIC_UUID
+      GPS_UUID
     );
 
-    // LED CHARACTERISTIC
-
     ledCharacteristic = await service.getCharacteristic(
-      LED_CHARACTERISTIC_UUID
+      LED_UUID
     );
 
     updateConnectionUI(true);
 
-    // Read LED state from ESP32
+    const value = await ledCharacteristic.readValue();
 
-    const ledValue = await ledCharacteristic.readValue();
+    const state = new TextDecoder().decode(value);
 
-    const ledState = new TextDecoder().decode(ledValue);
+    setText("ledStatus", "Blue LED: " + state);
 
-    setText(
-      "ledStatus",
-      "Blue LED: " + ledState
-    );
-
-    console.log("ESP32 CONNECTED");
+    console.log("BLE CONNECTED");
 
   } catch (error) {
 
@@ -337,35 +262,26 @@ async function connectESP32() {
 
     updateConnectionUI(false);
 
-    setText(
-      "connectionStatus",
-      "Gagal: " + error.message
-    );
+    setText("connectionStatus", "ERROR: " + error.message);
 
   }
 
 }
 
-// =========================================
-// 5. BLE DISCONNECT
-// =========================================
+// ==================================================
+// DISCONNECT
+// ==================================================
 
 function onDisconnected() {
 
   stopTracking();
 
   gpsCharacteristic = null;
-
   ledCharacteristic = null;
 
   updateConnectionUI(false);
 
-  setText(
-    "ledStatus",
-    "LED belum terhubung"
-  );
-
-  console.log("ESP32 DISCONNECTED");
+  setText("ledStatus", "LED disconnected");
 
 }
 
@@ -374,108 +290,60 @@ function disconnectESP32() {
   stopTracking();
 
   if (device && device.gatt.connected) {
-
     device.gatt.disconnect();
-
   }
 
   updateConnectionUI(false);
 
 }
 
-// =========================================
-// 6. LED CONTROL
-// =========================================
+// ==================================================
+// LED CONTROL
+// ==================================================
 
 async function controlLED(command) {
 
   if (!ledCharacteristic) {
-
-    setText(
-      "ledStatus",
-      "ESP32 belum terhubung"
-    );
-
+    setText("ledStatus", "ESP32 belum terhubung");
     return;
-
   }
 
   try {
 
-    setText(
-      "ledStatus",
-      "Mengirim perintah " + command + "..."
-    );
+    setText("ledStatus", "Mengirim " + command + "...");
 
     const data = new TextEncoder().encode(command);
 
-    // Use write with response when supported
+    await ledCharacteristic.writeValueWithResponse(data);
 
-    if (
-      typeof ledCharacteristic.writeValueWithResponse ===
-      "function"
-    ) {
+    setText("ledStatus", "Perintah " + command + " berhasil");
 
-      await ledCharacteristic.writeValueWithResponse(data);
-
-    } else {
-
-      await ledCharacteristic.writeValue(data);
-
-    }
-
-    // Read actual state back from ESP32
-
-    const ledValue = await ledCharacteristic.readValue();
-
-    const ledState = new TextDecoder().decode(ledValue);
-
-    setText(
-      "ledStatus",
-      "Blue LED: " + ledState
-    );
-
-    console.log("LED STATE:", ledState);
+    console.log("LED COMMAND SENT:", command);
 
   } catch (error) {
 
     console.error("LED ERROR:", error);
 
-    setText(
-      "ledStatus",
-      "Gagal mengontrol LED: " + error.message
-    );
+    setText("ledStatus", "Gagal: " + error.message);
 
   }
 
 }
 
-// =========================================
-// 7. GPS TRACKING
-// =========================================
+// ==================================================
+// GPS TRACKING
+// ==================================================
 
 function startTracking() {
 
   if (!gpsCharacteristic) {
-
-    setText(
-      "gpsStatus",
-      "Hubungkan ESP32 terlebih dahulu"
-    );
-
+    setText("gpsStatus", "Hubungkan ESP32 terlebih dahulu");
     return;
-
   }
 
   if (!navigator.geolocation) {
-
-    setText(
-      "gpsStatus",
-      "GPS tidak didukung browser"
-    );
-
+    setText("gpsStatus", "GPS tidak didukung browser");
     return;
-
   }
 
   if (watchId !== null) return;
@@ -489,36 +357,22 @@ function startTracking() {
       const gpsData = {
 
         latitude: coords.latitude,
-
         longitude: coords.longitude,
-
         accuracy: coords.accuracy,
-
         altitude: coords.altitude,
-
         speed: coords.speed,
-
         heading: coords.heading,
-
         timestamp: Math.floor(Date.now() / 1000)
 
       };
 
-      setText(
-        "latitude",
-        gpsData.latitude
-      );
-
-      setText(
-        "longitude",
-        gpsData.longitude
-      );
+      setText("latitude", gpsData.latitude);
+      setText("longitude", gpsData.longitude);
 
       setText(
         "gpsStatus",
         "GPS aktif - Akurasi " +
-        gpsData.accuracy.toFixed(1) +
-        " meter"
+        gpsData.accuracy.toFixed(1) + " meter"
       );
 
       pendingGPS = JSON.stringify(gpsData);
@@ -528,111 +382,65 @@ function startTracking() {
     },
 
     error => {
-
-      setText(
-        "gpsStatus",
-        "GPS Error: " + error.message
-      );
-
+      setText("gpsStatus", "GPS ERROR: " + error.message);
     },
 
     {
-
       enableHighAccuracy: true,
-
       maximumAge: 1000,
-
       timeout: 15000
-
     }
 
   );
 
-  setText(
-    "gpsStatus",
-    "Mengaktifkan GPS..."
-  );
+  setText("gpsStatus", "Mengaktifkan GPS...");
 
 }
 
-// =========================================
-// 8. SEND GPS TO ESP32
-// =========================================
+// ==================================================
+// SEND GPS
+// ==================================================
 
 async function sendGPS() {
 
-  if (
-    sending ||
-    !pendingGPS ||
-    !gpsCharacteristic
-  ) {
+  if (sending || !pendingGPS || !gpsCharacteristic) return;
 
-    return;
-
-  }
-
-  const now = Date.now();
-
-  if (now - lastSent < 1000) {
-
-    return;
-
-  }
+  if (Date.now() - lastSent < 1000) return;
 
   sending = true;
 
   const data = pendingGPS;
-
   pendingGPS = null;
 
   try {
 
-    const encoded = new TextEncoder().encode(data);
-
-    if (
-      typeof gpsCharacteristic.writeValueWithResponse ===
-      "function"
-    ) {
-
-      await gpsCharacteristic.writeValueWithResponse(encoded);
-
-    } else {
-
-      await gpsCharacteristic.writeValue(encoded);
-
-    }
+    await gpsCharacteristic.writeValueWithResponse(
+      new TextEncoder().encode(data)
+    );
 
     lastSent = Date.now();
 
   } catch (error) {
 
-    console.error("GPS SEND ERROR:", error);
+    console.error("GPS ERROR:", error);
 
-    setText(
-      "gpsStatus",
-      "Gagal mengirim GPS"
-    );
+    setText("gpsStatus", "Gagal mengirim GPS");
 
   } finally {
 
     sending = false;
 
-    if (
-      pendingGPS &&
-      Date.now() - lastSent >= 1000
-    ) {
-
+    if (pendingGPS && Date.now() - lastSent >= 1000) {
       sendGPS();
-
     }
 
   }
 
 }
 
-// =========================================
-// 9. STOP TRACKING
-// =========================================
+// ==================================================
+// STOP GPS
+// ==================================================
 
 function stopTracking() {
 
@@ -646,15 +454,11 @@ function stopTracking() {
 
   pendingGPS = null;
 
-  setText(
-    "gpsStatus",
-    "Tracking dihentikan"
-  );
+  setText("gpsStatus", "Tracking dihentikan");
 
 }
 
 </script>
 
 </body>
-
 </html>
