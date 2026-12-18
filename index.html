@@ -1,0 +1,596 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>FPV Location Sender</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-family: Arial, sans-serif;
+}
+
+.container {
+  max-width: 520px;
+  margin: auto;
+}
+
+.header {
+  margin: 15px 0 25px;
+}
+
+.header h1 {
+  font-size: 25px;
+}
+
+.header p {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  padding: 18px;
+  margin-bottom: 15px;
+}
+
+.label {
+  color: #94a3b8;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.value {
+  font-size: 21px;
+  font-weight: bold;
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  display: inline-block;
+  padding: 8px 12px;
+  background: #334155;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.online {
+  background: #064e3b;
+  color: #4ade80;
+}
+
+.warning {
+  background: #78350f;
+  color: #fbbf24;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.primary {
+  background: #2563eb;
+  color: white;
+}
+
+.success {
+  background: #059669;
+  color: white;
+}
+
+.danger {
+  background: #dc2626;
+  color: white;
+}
+
+.secondary {
+  background: #334155;
+  color: white;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.log {
+  max-height: 150px;
+  overflow-y: auto;
+  background: #0f172a;
+  padding: 12px;
+  border-radius: 8px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.footer {
+  text-align: center;
+  color: #64748b;
+  font-size: 12px;
+  margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+  <div class="header">
+    <h1>FPV Location Sender</h1>
+    <p>ESP32-C3 Automatic GPS Tracking</p>
+    <span id="bleStatus" class="status">
+      BLUETOOTH DISCONNECTED
+    </span>
+  </div>
+
+  <div class="card">
+    <div class="label">GPS STATUS</div>
+    <div class="value" id="gpsStatus">Waiting...</div>
+    <br>
+    <div class="label">ACCURACY</div>
+    <div class="value" id="accuracy">--</div>
+  </div>
+
+  <div class="card">
+    <div class="label">LATITUDE</div>
+    <div class="value" id="latitude">--</div>
+  </div>
+
+  <div class="card">
+    <div class="label">LONGITUDE</div>
+    <div class="value" id="longitude">--</div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">SPEED</div>
+      <div class="value" id="speed">--</div>
+    </div>
+
+    <div class="card">
+      <div class="label">ALTITUDE</div>
+      <div class="value" id="altitude">--</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">DATA TRANSMITTED</div>
+    <div class="value" id="sent">0</div>
+    <br>
+    <div class="label">LAST GPS UPDATE</div>
+    <div class="value" id="lastUpdate">--</div>
+  </div>
+
+  <button class="primary" id="connectBtn" onclick="connectBLE()">
+    CONNECT ESP32
+  </button>
+
+  <button class="success" id="startBtn"
+    onclick="startTracking()" disabled>
+    START TRACKING
+  </button>
+
+  <button class="danger" id="stopBtn"
+    onclick="stopTracking()" disabled>
+    STOP TRACKING
+  </button>
+
+  <button class="secondary" id="disconnectBtn"
+    onclick="disconnectBLE()" disabled>
+    DISCONNECT
+  </button>
+
+  <div class="card">
+    <div class="label">ACTIVITY LOG</div>
+    <br>
+    <div class="log" id="logs">
+      Application initialized.
+    </div>
+  </div>
+
+  <div class="footer">
+    FPV Location Finder v3.0<br>
+    ESP32-C3 GPS Sender
+  </div>
+
+</div>
+
+<script>
+
+// ========================================
+// BLE CONFIGURATION
+// ========================================
+
+const SERVICE_UUID =
+  "12345678-1234-1234-1234-123456789001";
+
+const CHARACTERISTIC_UUID =
+  "12345678-1234-1234-1234-123456789002";
+
+let device = null;
+let server = null;
+let characteristic = null;
+
+let tracking = false;
+let watchId = null;
+
+let sentCount = 0;
+let latestPosition = null;
+let lastSentAt = 0;
+
+let sendQueue = Promise.resolve();
+
+const encoder = new TextEncoder();
+
+// ========================================
+// DOM HELPERS
+// ========================================
+
+function log(message) {
+
+  const logs = document.getElementById("logs");
+
+  const time = new Date().toLocaleTimeString();
+
+  logs.innerHTML =
+    `<div>[${time}] ${message}</div>` +
+    logs.innerHTML;
+
+}
+
+function setBLEStatus(message, connected) {
+
+  const el = document.getElementById("bleStatus");
+
+  el.innerText = message;
+
+  el.className = connected
+    ? "status online"
+    : "status";
+
+}
+
+// ========================================
+// BLE CONNECTION
+// ========================================
+
+async function connectBLE() {
+
+  try {
+
+    if (!navigator.bluetooth) {
+      throw new Error(
+        "Web Bluetooth tidak tersedia. Gunakan Chrome Android melalui HTTPS."
+      );
+    }
+
+    log("Scanning BLE device...");
+
+    device = await navigator.bluetooth.requestDevice({
+
+      filters: [
+        { services: [SERVICE_UUID] }
+      ]
+
+    });
+
+    device.addEventListener(
+      "gattserverdisconnected",
+      handleDisconnect
+    );
+
+    log("Device selected: " + device.name);
+
+    server = await device.gatt.connect();
+
+    const service =
+      await server.getPrimaryService(SERVICE_UUID);
+
+    characteristic =
+      await service.getCharacteristic(
+        CHARACTERISTIC_UUID
+      );
+
+    setBLEStatus("ESP32 CONNECTED", true);
+
+    document.getElementById("connectBtn").disabled = true;
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("disconnectBtn").disabled = false;
+
+    log("BLE connection successful!");
+    log("Characteristic ready.");
+
+  } catch (error) {
+
+    log("BLE ERROR: " + error.message);
+
+  }
+
+}
+
+// ========================================
+// DISCONNECT HANDLER
+// ========================================
+
+function handleDisconnect() {
+
+  stopTracking();
+
+  characteristic = null;
+  server = null;
+
+  setBLEStatus("BLUETOOTH DISCONNECTED", false);
+
+  document.getElementById("connectBtn").disabled = false;
+  document.getElementById("startBtn").disabled = true;
+  document.getElementById("disconnectBtn").disabled = true;
+
+  log("ESP32 disconnected.");
+
+}
+
+function disconnectBLE() {
+
+  stopTracking();
+
+  if (device && device.gatt.connected) {
+    device.gatt.disconnect();
+  }
+
+}
+
+// ========================================
+// GPS TRACKING
+// ========================================
+
+function startTracking() {
+
+  if (!characteristic) {
+    log("Connect ESP32 first!");
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    log("GPS Geolocation unavailable.");
+    return;
+  }
+
+  if (tracking) return;
+
+  tracking = true;
+
+  sentCount = 0;
+  lastSentAt = 0;
+  latestPosition = null;
+
+  document.getElementById("sent").innerText = "0";
+
+  document.getElementById("startBtn").disabled = true;
+  document.getElementById("stopBtn").disabled = false;
+
+  document.getElementById("gpsStatus").innerText =
+    "Acquiring GPS...";
+
+  log("GPS tracking started.");
+
+  watchId = navigator.geolocation.watchPosition(
+
+    async function(position) {
+
+      if (!tracking) return;
+
+      latestPosition = position;
+
+      const coords = position.coords;
+
+      document.getElementById("latitude").innerText =
+        coords.latitude.toFixed(7);
+
+      document.getElementById("longitude").innerText =
+        coords.longitude.toFixed(7);
+
+      document.getElementById("accuracy").innerText =
+        coords.accuracy.toFixed(1) + " meters";
+
+      document.getElementById("speed").innerText =
+        coords.speed !== null
+          ? (coords.speed * 3.6).toFixed(2) + " km/h"
+          : "N/A";
+
+      document.getElementById("altitude").innerText =
+        coords.altitude !== null
+          ? coords.altitude.toFixed(1) + " m"
+          : "N/A";
+
+      document.getElementById("gpsStatus").innerText =
+        "GPS FIX AVAILABLE";
+
+      document.getElementById("lastUpdate").innerText =
+        new Date(position.timestamp).toLocaleTimeString();
+
+      await sendLocation(position);
+
+    },
+
+    function(error) {
+
+      const messages = {
+        1: "Location permission denied",
+        2: "GPS position unavailable",
+        3: "GPS request timeout"
+      };
+
+      document.getElementById("gpsStatus").innerText =
+        messages[error.code] || error.message;
+
+      log("GPS ERROR: " + error.message);
+
+    },
+
+    {
+      enableHighAccuracy: true,
+      maximumAge: 1000,
+      timeout: 20000
+    }
+
+  );
+
+}
+
+// ========================================
+// SEND GPS THROUGH BLE
+// ========================================
+
+async function sendLocation(position) {
+
+  if (!tracking || !characteristic) return;
+
+  // Limit transmissions to one per second.
+  const now = Date.now();
+
+  if (now - lastSentAt < 1000) {
+    return;
+  }
+
+  const coords = position.coords;
+
+  const payload = {
+
+    latitude: coords.latitude,
+
+    longitude: coords.longitude,
+
+    accuracy: coords.accuracy,
+
+    altitude: coords.altitude,
+
+    speed: coords.speed,
+
+    heading: coords.heading,
+
+    timestamp: Math.floor(
+      position.timestamp / 1000
+    )
+
+  };
+
+  const json = JSON.stringify(payload);
+
+  const bytes = encoder.encode(json);
+
+  // Keep payload below the firmware's 256-byte limit.
+  if (bytes.length >= 256) {
+    log("ERROR: Payload too large!");
+    return;
+  }
+
+  // Queue writes to prevent overlapping GATT operations.
+  sendQueue = sendQueue.then(async () => {
+
+    if (!tracking || !characteristic) return;
+
+    if (!device || !device.gatt.connected) {
+      throw new Error("ESP32 disconnected");
+    }
+
+    if (characteristic.writeValueWithResponse) {
+
+      await characteristic.writeValueWithResponse(bytes);
+
+    } else {
+
+      await characteristic.writeValue(bytes);
+
+    }
+
+    lastSentAt = Date.now();
+
+    sentCount++;
+
+    document.getElementById("sent").innerText =
+      sentCount;
+
+    log(
+      "GPS transmitted: " +
+      coords.latitude.toFixed(5) + ", " +
+      coords.longitude.toFixed(5)
+    );
+
+  });
+
+  try {
+
+    await sendQueue;
+
+  } catch (error) {
+
+    log("BLE WRITE ERROR: " + error.message);
+
+  }
+
+}
+
+// ========================================
+// STOP TRACKING
+// ========================================
+
+function stopTracking() {
+
+  tracking = false;
+
+  if (watchId !== null) {
+
+    navigator.geolocation.clearWatch(watchId);
+
+    watchId = null;
+
+  }
+
+  document.getElementById("startBtn").disabled =
+    !(characteristic && device?.gatt.connected);
+
+  document.getElementById("stopBtn").disabled = true;
+
+  if (latestPosition) {
+    document.getElementById("gpsStatus").innerText =
+      "TRACKING STOPPED";
+  }
+
+  log("GPS tracking stopped.");
+
+}
+
+</script>
+
+</body>
+</html>
